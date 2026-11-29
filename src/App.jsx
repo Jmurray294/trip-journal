@@ -25,7 +25,7 @@ import { onUpdateReady, applyUpdate } from './lib/update.js';
 import { GRADIENTS } from './lib/derive.js';
 import FamilySheet from './screens/FamilySheet.jsx';
 import SortSheet from './screens/SortSheet.jsx';
-import { geocode, placeQueries, GEO_V, isHomePlace, homeCoords } from './lib/geo.js';
+import { geocode, placeQueries, GEO_V, isHomePlace, homeCoords, renamePlaces } from './lib/geo.js';
 import { todayLabel } from './lib/parser.js';
 import { writeSong as composeSong, sunoText } from './lib/song.js';
 import TripsHome from './screens/TripsHome.jsx';
@@ -1037,13 +1037,15 @@ export default function App() {
           <TripEditSheet trip={trips.find((t) => t.id === editTripId)} home={home} onClose={() => setEditTripId(null)}
             others={trips.filter((t) => t.id !== editTripId)} onMoveInto={(toId) => moveTripInto(editTripId, toId)}
             onDelete={() => { if (deleteTrip(editTripId)) setEditTripId(null); }}
-            onSave={({ title, place, from, dates, grad, gathering }) => {
-              updateTrip(editTripId, (t) => {
+            onSave={({ title, place, from, dates, grad, gathering, renames }) => {
+              updateTrip(editTripId, (t0) => {
+                const t = renamePlaces(t0, renames);
                 const { gathering: _g, ...rest } = t; // eslint-disable-line no-unused-vars
                 return { ...rest, title, place: place || (gathering ? 'Home' : ''), from: gathering ? from : (t.from || ''), dates, grad, ...(gathering ? { gathering: true } : {}) };
               });
               setEditTripId(null);
               showToast('Saved');
+              if (renames && Object.keys(renames).length) setTimeout(locateMissing, 500); // pin the renamed places
             }} />
         )}
         {contactsOpen && (() => {

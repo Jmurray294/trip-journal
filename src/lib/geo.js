@@ -5,6 +5,31 @@ import { kvGet, kvPut } from './db.js';
 export const isHomePlace = (p) => /^\s*home\s*$/i.test(String(p || ''));
 export const homeCoords = (home) => (home && typeof home.homeLon === 'number' && typeof home.homeLat === 'number' ? [home.homeLon, home.homeLat] : null);
 
+// The distinct places a trip's entries use, most used first, with a few entry titles each.
+export function placeList(trip) {
+  const by = new Map();
+  for (const d of (trip && trip.days) || []) {
+    const name = (d.place || '').trim();
+    if (!name) continue;
+    const p = by.get(name) || { name, count: 0, titles: [] };
+    p.count++;
+    if (p.titles.length < 3 && d.title && !p.titles.includes(d.title)) p.titles.push(d.title);
+    by.set(name, p);
+  }
+  return [...by.values()].sort((a, b) => b.count - a.count);
+}
+
+// Rename places across a trip's entries ({ old: new }); renamed entries lose their old pin so they're looked up again.
+export function renamePlaces(trip, renames) {
+  if (!renames || !Object.keys(renames).length) return trip;
+  return { ...trip, days: (trip.days || []).map((d) => {
+    const to = renames[(d.place || '').trim()];
+    if (!to) return d;
+    const { lon, lat, ...rest } = d; // eslint-disable-line no-unused-vars
+    return { ...rest, place: to, ...(rest.title === 'Photos in ' + d.place ? { title: /^home$/i.test(to) ? 'Photos at home' : 'Photos in ' + to } : {}) };
+  }) };
+}
+
 // OpenStreetMap Nominatim geocoding, cached per query in IndexedDB (misses cached too).
 // Nominatim allows at most 1 request/second; callers space requests out.
 export async function geocode(place) {

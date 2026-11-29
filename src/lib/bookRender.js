@@ -1,4 +1,6 @@
-import { geoMercator, geoPath } from 'd3-geo';
+import { geoMercator, geoPath, geoContains } from 'd3-geo';
+import { feature, mesh } from 'topojson-client';
+import { haversineKm, miles } from './geo.js';
 import { loadLand } from '../components/TripMap.jsx';
 import { src as assetSrc } from './derive.js';
 import { ensureMedia } from './media.js';
@@ -39,12 +41,34 @@ export async function loadImages(trip, pages) {
   return out;
 }
 
+// finer coastlines, country and US state borders, and big lakes for the book's map (loaded once)
+let bookGeo = null;
+function loadBookGeo() {
+  if (!bookGeo) {
+    const json = (p) => p.then((m) => m.default || m);
+    bookGeo = Promise.all([
+      json(import('world-atlas/countries-50m.json')),
+      json(import('us-atlas/states-10m.json')).catch(() => null),
+      json(import('./lakes-50m.json')).catch(() => null),
+    ]).then(([w, us, lakes]) => ({
+      land: feature(w, w.objects.countries),
+      borders: mesh(w, w.objects.countries, (a, b) => a !== b),
+      states: us ? feature(us, us.objects.states) : null,
+      stateLines: us ? mesh(us, us.objects.states, (a, b) => a !== b) : null,
+      lakes,
+    })).catch((e) => { bookGeo = null; throw e; });
+  }
+  return bookGeo;
+}
+
 // places in trip order, for the map page
 export async function mapData(trip) {
   const stops = bookStops(trip);
-  let land = null;
-  try { land = await loadLand(); } catch (e) { /* map page draws without coastlines */ }
-  return { stops, land };
+  let geo = {};
+  try { geo = await loadBookGeo(); } catch (e) {
+    try { geo = { land: await loadLand() }; } catch (e2) { /* map page draws without coastlines */ }
+  }
+  return { stops, ...geo };
 }
 
 // ---------- helpers ----------
@@ -122,27 +146,137 @@ function photoBoxes(n, W, H, m, cap) {
   return [[m, top, w2, h2], [m + w2 + g, top, w2, h2], [m, top + h2 + cap + g, w2, h2], [m + w2 + g, top + h2 + cap + g, w2, h2]];
 }
 
-// the trip's stops on a little map, inside `area` (pixels)
+const STATE_ABBR = { Alabama: 'AL', Alaska: 'AK', Arizona: 'AZ', Arkansas: 'AR', California: 'CA', Colorado: 'CO', Connecticut: 'CT', Delaware: 'DE', 'District of Columbia': 'DC', Florida: 'FL', Georgia: 'GA', Hawaii: 'HI', Idaho: 'ID', Illinois: 'IL', Indiana: 'IN', Iowa: 'IA', Kansas: 'KS', Kentucky: 'KY', Louisiana: 'LA', Maine: 'ME', Maryland: 'MD', Massachusetts: 'MA', Michigan: 'MI', Minnesota: 'MN', Mississippi: 'MS', Missouri: 'MO', Montana: 'MT', Nebraska: 'NE', Nevada: 'NV', 'New Hampshire': 'NH', 'New Jersey': 'NJ', 'New Mexico': 'NM', 'New York': 'NY', 'North Carolina': 'NC', 'North Dakota': 'ND', Ohio: 'OH', Oklahoma: 'OK', Oregon: 'OR', Pennsylvania: 'PA', 'Rhode Island': 'RI', 'South Carolina': 'SC', 'South Dakota': 'SD', Tennessee: 'TN', Texas: 'TX', Utah: 'UT', Vermont: 'VT', Virginia: 'VA', Washington: 'WA', 'West Virginia': 'WV', Wisconsin: 'WI', Wyoming: 'WY', 'Puerto Rico': 'PR' };
+const WATERS = [['Gulf of Mexico', -90, 25.8], ['Atlantic Ocean', -66, 32], ['Pacific Ocean', -128, 33], ['Hudson Bay', -86, 59], ['Caribbean Sea', -75, 15.5],
+  ['Gulf of Alaska', -146, 57.5], ['Mediterranean Sea', 18, 34.6], ['North Sea', 3.5, 56], ['Bay of Biscay', -5, 45.3], ['Tyrrhenian Sea', 12, 39.8],
+  ['Adriatic Sea', 15.5, 42.8], ['Aegean Sea', 25, 38.6], ['Baltic Sea', 19, 56.5], ['Irish Sea', -5, 53.7], ['Sea of Japan', 135, 40], ['Pacific Ocean', 150, 30], ['Atlantic Ocean', -25, 40]];
+const LAND = '#E8DCBC', WATER_INK = 'rgba(56,104,116,0.75)', LABEL_INK = 'rgba(90,78,58,0.62)';
+
+// the trip's stops on a little map, inside `area` (pixels): coastlines, country and state lines, lakes,
+// faint state/country/water names for a sense of place, then the route as gentle arcs with the miles.
 function drawMap(ctx, area, map, L, P, bg = '#BFD9DD') {
-  const { stops = [], land } = map || {};
+  const { stops = [], land, borders, states, stateLines, lakes } = map || {};
   ctx.fillStyle = bg; ctx.fillRect(area.x, area.y, area.w, area.h);
   if (!stops.length) return;
-  // fit the stops, padded by at least 1.5° so nearby places don't zoom in to street level
+  // fit the stops, padded so there's country around them (at least 2.5°); nearby places don't zoom to street level
   const lons = stops.map((s) => s.lon), lats = stops.map((s) => s.lat);
-  const padDeg = Math.max(1.5, (Math.max(...lons) - Math.min(...lons)) * 0.15);
+  const span = Math.max(Math.max(...lons) - Math.min(...lons), Math.max(...lats) - Math.min(...lats));
+  const padDeg = Math.max(2.5, span * 0.22);
   const pts = { type: 'MultiPoint', coordinates: [...stops.map((s) => [s.lon, s.lat]),
     [Math.min(...lons) - padDeg, Math.min(...lats) - padDeg], [Math.max(...lons) + padDeg, Math.max(...lats) + padDeg]] };
   const pad = Math.min(area.w, area.h) * 0.08;
   const proj = geoMercator().fitExtent([[area.x + pad, area.y + pad], [area.x + area.w - pad, area.y + area.h - pad]], pts);
+  const path = geoPath(proj, ctx);
+  const measure = geoPath(proj);
   ctx.save(); ctx.beginPath(); ctx.rect(area.x, area.y, area.w, area.h); ctx.clip();
-  if (land) {
-    const path = geoPath(proj, ctx);
-    ctx.beginPath(); path(land); ctx.fillStyle = '#E3D6B4'; ctx.fill();
-    ctx.strokeStyle = 'rgba(42,37,32,0.18)'; ctx.lineWidth = Math.max(1, L(0.008)); ctx.stroke();
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  if (land) { ctx.beginPath(); path(land); ctx.fillStyle = LAND; ctx.fill(); }
+  if (lakes) {
+    ctx.beginPath(); path(lakes); ctx.fillStyle = bg; ctx.fill();
+    ctx.strokeStyle = 'rgba(56,104,116,0.35)'; ctx.lineWidth = Math.max(1, L(0.006)); ctx.stroke();
   }
+  if (stateLines) {
+    ctx.setLineDash([L(0.03), L(0.025)]);
+    ctx.beginPath(); path(stateLines); ctx.strokeStyle = 'rgba(110,92,62,0.55)'; ctx.lineWidth = Math.max(1, L(0.008)); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  if (borders) { ctx.beginPath(); path(borders); ctx.strokeStyle = 'rgba(90,72,46,0.7)'; ctx.lineWidth = Math.max(1, L(0.016)); ctx.stroke(); }
+  if (land) { ctx.beginPath(); path(land); ctx.strokeStyle = 'rgba(56,104,116,0.55)'; ctx.lineWidth = Math.max(1, L(0.012)); ctx.stroke(); }
+
+  // where the pins and their name tags go, so place names stay clear of them
   const xy = stops.map((s) => proj([s.lon, s.lat]));
-  ctx.setLineDash([L(0.06), L(0.05)]); ctx.strokeStyle = ACCENT; ctx.lineWidth = L(0.025);
-  ctx.beginPath(); xy.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.stroke(); ctx.setLineDash([]);
+  const taken = [];
+  ctx.font = `600 ${P(10)}px ${SANS}`;
+  xy.forEach(([px, py], i) => {
+    taken.push([px - L(0.12), py - L(0.12), L(0.24), L(0.24)]);
+    taken.push([px + L(0.1), py - P(8), ctx.measureText(stops[i].name).width + L(0.18), P(16)]);
+  });
+  // the route: a gentle arc for each leg; the distance goes by the longest one (its spot kept clear too)
+  const legs = xy.slice(1).map((b, i) => {
+    const a = xy[i], dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+    let nx = -dy / (len || 1), ny = dx / (len || 1);
+    if (ny > 0 || (ny === 0 && nx > 0)) { nx = -nx; ny = -ny; } // bow upward
+    const c = [(a[0] + b[0]) / 2 + nx * len * 0.16, (a[1] + b[1]) / 2 + ny * len * 0.16];
+    return { a, b, c, len, km: haversineKm([stops[i].lon, stops[i].lat], [stops[i + 1].lon, stops[i + 1].lat]) };
+  });
+  const totalKm = legs.reduce((s, l) => s + l.km, 0);
+  let tag = null;
+  if (legs.length && totalKm >= 40) {
+    const lg = legs.reduce((m, l) => (l.len > m.len ? l : m));
+    const mx = 0.25 * lg.a[0] + 0.5 * lg.c[0] + 0.25 * lg.b[0], my = 0.25 * lg.a[1] + 0.5 * lg.c[1] + 0.25 * lg.b[1];
+    const text = (legs.length > 1 ? 'about ' : '') + miles(totalKm).replace(' mi', ' miles');
+    const font = `700 ${P(15)}px ${HAND}`;
+    ctx.font = font;
+    tag = { text, font, x: mx + L(0.12), y: my - P(9), w: ctx.measureText(text).width };
+    taken.push([tag.x - L(0.06), tag.y - L(0.02), tag.w + L(0.12), P(18)]);
+  }
+  const hits = (r) => taken.some((t) => r[0] < t[0] + t[2] && r[0] + r[2] > t[0] && r[1] < t[1] + t[3] && r[1] + r[3] > t[1]);
+  const inside = (x, y, w, h) => x - w / 2 > area.x + L(0.08) && x + w / 2 < area.x + area.w - L(0.08) && y - h / 2 > area.y + L(0.08) && y + h / 2 < area.y + area.h - L(0.08);
+  const place = (text, x, y, size, font, color, spacing = 0) => {
+    if (!text) return false;
+    ctx.font = font;
+    const w = ctx.measureText(text).width + spacing * text.length, h = size * 1.2;
+    const r = [x - w / 2, y - h / 2, w, h];
+    if (!inside(x, y, w, h) || hits(r)) return false;
+    taken.push(r);
+    if ('letterSpacing' in ctx) ctx.letterSpacing = spacing + 'px';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    // a soft halo in the ground colour so border lines don't cut through the name
+    ctx.strokeStyle = color === WATER_INK ? 'rgba(191,217,221,0.9)' : 'rgba(232,220,188,0.9)'; ctx.lineWidth = Math.max(2, size * 0.28);
+    ctx.strokeText(text, x + spacing / 2, y);
+    ctx.fillStyle = color; ctx.fillText(text, x + spacing / 2, y);
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    return true;
+  };
+  // a label spot for a feature: its centre if on screen, else the middle of its visible part (if that's inside it)
+  const spot = (f) => {
+    const c = measure.centroid(f);
+    if (c && isFinite(c[0]) && c[0] > area.x && c[0] < area.x + area.w && c[1] > area.y && c[1] < area.y + area.h) return c;
+    const [[x0, y0], [x1, y1]] = measure.bounds(f);
+    const vx = (Math.max(x0, area.x) + Math.min(x1, area.x + area.w)) / 2, vy = (Math.max(y0, area.y) + Math.min(y1, area.y + area.h)) / 2;
+    const ll = proj.invert([vx, vy]);
+    return ll && geoContains(f, ll) ? [vx, vy] : null;
+  };
+  const visW = (f) => { const [[x0], [x1]] = measure.bounds(f); return Math.min(x1, area.x + area.w) - Math.max(x0, area.x); };
+
+  // water names
+  WATERS.forEach(([name, lon, lat]) => {
+    const p = proj([lon, lat]);
+    if (p) place(name.toUpperCase(), p[0], p[1], P(8.5), `italic 500 ${P(8.5)}px ${SERIF}`, WATER_INK, P(1.6));
+  });
+  if (lakes) lakes.features.forEach((f) => {
+    const n = f.properties && f.properties.name;
+    if (!n || visW(f) < L(0.7)) return;
+    const c = spot(f); if (c) place(n, c[0], c[1], P(7.5), `italic 500 ${P(7.5)}px ${SERIF}`, WATER_INK, P(0.5));
+  });
+  // US states: the full name when it fits, else the two letters
+  if (states) states.features.forEach((f) => {
+    const n = f.properties && f.properties.name; const w = visW(f);
+    if (!n || w < L(0.3)) return;
+    const c = spot(f); if (!c) return;
+    const size = P(Math.max(7, Math.min(10, (w / L(1)) * 3.2)));
+    const font = `600 ${size}px ${SANS}`;
+    ctx.font = font;
+    const full = n.toUpperCase();
+    const fits = ctx.measureText(full).width + P(1.2) * full.length < w * 0.85;
+    place(fits ? full : (STATE_ABBR[n] || ''), c[0], c[1], size, font, LABEL_INK, P(1.2));
+  });
+  // countries (not the US when its states are named)
+  if (land) land.features.forEach((f) => {
+    const n = f.properties && f.properties.name;
+    if (!n || (states && /United States/.test(n)) || visW(f) < L(1.2)) return;
+    const c = spot(f); if (c) place(n.toUpperCase(), c[0], c[1], P(10), `700 ${P(10)}px ${SANS}`, 'rgba(90,72,46,0.55)', P(2.5));
+  });
+
+  ctx.setLineDash([L(0.07), L(0.05)]); ctx.strokeStyle = ACCENT; ctx.lineWidth = L(0.03);
+  legs.forEach(({ a, b, c }) => { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo(c[0], c[1], b[0], b[1]); ctx.stroke(); });
+  ctx.setLineDash([]);
+  if (tag) {
+    ctx.fillStyle = 'rgba(251,246,236,0.85)'; ctx.fillRect(tag.x - L(0.06), tag.y - L(0.02), tag.w + L(0.12), P(18));
+    line(ctx, tag.text, tag.x, tag.y, tag.font, ACCENT);
+  }
+
   xy.forEach(([px, py], i) => {
     ctx.beginPath(); ctx.arc(px, py, L(0.09), 0, Math.PI * 2); ctx.fillStyle = ACCENT; ctx.fill();
     ctx.lineWidth = L(0.02); ctx.strokeStyle = PAPER; ctx.stroke();

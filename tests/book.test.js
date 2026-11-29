@@ -104,3 +104,17 @@ test('"Home" is the family home base, not a town', async () => {
   assert.deepEqual(homeCoords({ homeLon: -97, homeLat: 33 }), [-97, 33]);
   assert.equal(homeCoords({ homeLon: null }), null);
 });
+
+test('places can be listed and renamed across a trip', async () => {
+  const { placeList, renamePlaces } = await import('../src/lib/geo.js');
+  const trip = { days: [
+    { title: 'RV pickup', place: 'Melissa, TX', lon: -96.5, lat: 33.2 },
+    { title: 'Photos in Melissa, TX', place: 'Melissa, TX', lon: -96.5, lat: 33.2, source: 'photos' },
+    { title: 'Turkey Trot', place: 'Home' },
+  ] };
+  assert.deepEqual(placeList(trip).map((p) => [p.name, p.count]), [['Melissa, TX', 2], ['Home', 1]]);
+  const t = renamePlaces(trip, { 'Melissa, TX': 'Home' });
+  assert.deepEqual(t.days.map((d) => d.place), ['Home', 'Home', 'Home']);
+  assert.equal(t.days[1].title, 'Photos at home');
+  assert.equal(t.days[0].lon, undefined);
+});

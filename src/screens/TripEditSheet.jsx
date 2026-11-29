@@ -4,6 +4,7 @@ import { rangeText, datesForEdit } from '../lib/dates.js';
 import PlaceMap from '../components/PlaceMap.jsx';
 import TripPicker from '../components/TripPicker.jsx';
 import { Trash } from '../components/Icons.jsx';
+import { placeList } from '../lib/geo.js';
 
 // Change a trip's or gathering's name, place, dates and cover (and which of the two it is).
 // `others` / `onMoveInto`: move everything here into another trip or gathering, and remove this one.
@@ -19,8 +20,13 @@ export default function TripEditSheet({ trip, home, onSave, onClose, others = []
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  // every place the entries use, so a wrong one (an RV lot's town on a booking email) can be fixed in one go
+  const [renames, setRenames] = useState({});
+  const places = placeList(trip);
+
   const dates = when.typed ? when.text.trim() : rangeText(when.start, when.end);
-  const save = () => onSave({ ...f, title: f.title.trim(), place: f.place.trim(), from: f.from.trim(), dates: dates || trip.dates || '' });
+  const changed = Object.fromEntries(Object.entries(renames).map(([k, v]) => [k, v.trim()]).filter(([k, v]) => v && v !== k));
+  const save = () => onSave({ ...f, title: f.title.trim(), place: f.place.trim(), from: f.from.trim(), dates: dates || trip.dates || '', renames: changed });
   const g = f.gathering;
 
   return (
@@ -43,6 +49,25 @@ export default function TripEditSheet({ trip, home, onSave, onClose, others = []
           <div className="field-label" style={{ marginTop: 16 }}>Guests came from (optional)</div>
           <input className="field" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} placeholder="e.g. Wisconsin" />
           <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Starts the photo book's map there.</div>
+        </>)}
+
+        {places.length > 0 && (<>
+          <div className="field-label" style={{ marginTop: 16 }}>Places in {g ? 'this gathering' : 'this trip'}</div>
+          <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>Used by the maps, the photo book and the song. Fix a wrong one here and every entry with it changes.</div>
+          {places.map((p) => (
+            <div key={p.name} style={{ marginBottom: 8 }}>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input className="field" style={{ flex: 1 }} value={renames[p.name] ?? p.name} aria-label={'Rename ' + p.name}
+                  onChange={(e) => setRenames({ ...renames, [p.name]: e.target.value })} />
+                {g && !/^home$/i.test(p.name) && (renames[p.name] ?? p.name) !== 'Home' && (
+                  <button className="btn-secondary press" onClick={() => setRenames({ ...renames, [p.name]: 'Home' })}>Home</button>
+                )}
+              </div>
+              <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                {p.count} {p.count === 1 ? 'entry' : 'entries'}: {p.titles.join(', ')}{p.count > p.titles.length ? '…' : ''}
+              </div>
+            </div>
+          ))}
         </>)}
 
         <div className="field-label" style={{ marginTop: 16 }}>{g ? 'Date' : 'Dates'}</div>
