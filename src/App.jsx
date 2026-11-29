@@ -25,7 +25,7 @@ import { onUpdateReady, applyUpdate } from './lib/update.js';
 import { GRADIENTS } from './lib/derive.js';
 import FamilySheet from './screens/FamilySheet.jsx';
 import SortSheet from './screens/SortSheet.jsx';
-import { geocode, placeQueries, GEO_V } from './lib/geo.js';
+import { geocode, placeQueries, GEO_V, isHomePlace, homeCoords } from './lib/geo.js';
 import { todayLabel } from './lib/parser.js';
 import { writeSong as composeSong, sunoText } from './lib/song.js';
 import TripsHome from './screens/TripsHome.jsx';
@@ -225,10 +225,20 @@ export default function App() {
     if (locating.current) return;
     locating.current = true;
     try {
+      // home first: "Home" places use its coordinates
+      const h = homeRef.current;
+      let hc = homeCoords(h);
+      if (h.home && !hc) {
+        const c = await geocode(h.home);
+        if (c) { hc = c; setHome((cur) => (cur.home === h.home ? { ...cur, homeLon: c[0], homeLat: c[1] } : cur)); }
+      }
+      const offHome = (o) => hc && (o.lon !== hc[0] || o.lat !== hc[1]);
       for (const t of tripsRef.current) {
         // the trip's own place, for its pin on the all-trips map (looked up again if the place changes)
         const where = (t.place || '').trim();
-        if (where && (t.geoPlace !== where || t.geoV !== GEO_V)) {
+        if (isHomePlace(where)) {
+          if (offHome(t)) applyTrips((ts) => ts.map((x) => (x.id === t.id && isHomePlace(x.place) ? { ...x, geoPlace: where, geoV: GEO_V, lon: hc[0], lat: hc[1] } : x)));
+        } else if (where && (t.geoPlace !== where || t.geoV !== GEO_V)) {
           let c = null;
           for (const q of placeQueries(where)) {
             c = await geocode(q);
@@ -238,19 +248,28 @@ export default function App() {
           applyTrips((ts) => ts.map((x) => (x.id === t.id && (x.place || '').trim() === where
             ? { ...x, geoPlace: where, geoV: GEO_V, lon: c ? c[0] : undefined, lat: c ? c[1] : undefined } : x)));
         }
+        // where a gathering's guests came from, for the photo book's map
+        const from = (t.from || '').trim();
+        if (from && t.fromPlace !== from) {
+          let c = null;
+          for (const q of placeQueries(from)) {
+            c = await geocode(q);
+            await new Promise((r) => setTimeout(r, 1100));
+            if (c) break;
+          }
+          applyTrips((ts) => ts.map((x) => (x.id === t.id && (x.from || '').trim() === from
+            ? { ...x, fromPlace: from, fromLon: c ? c[0] : undefined, fromLat: c ? c[1] : undefined } : x)));
+        }
         for (let i = 0; i < (t.days || []).length; i++) {
           const d = t.days[i];
           const place = (d.place || '').trim();
+          // "Home" pins at home; with no home set yet, drop any old lookup (it found Home, Washington)
+          if (isHomePlace(place)) { if (hc ? offHome(d) : typeof d.lon === 'number') setDayCoords(t.id, d.id, place, hc || [undefined, undefined]); continue; }
           if (!place || typeof d.lon === 'number') continue;
           const c = await geocode(place);
           if (c) setDayCoords(t.id, d.id, place, c);
           await new Promise((r) => setTimeout(r, 1100));
         }
-      }
-      const h = homeRef.current;
-      if (h.home && h.homeLon == null) {
-        const c = await geocode(h.home);
-        if (c) setHome((cur) => (cur.home === h.home ? { ...cur, homeLon: c[0], homeLat: c[1] } : cur));
       }
     } finally { locating.current = false; }
   }, []);
@@ -261,6 +280,8 @@ export default function App() {
     window.addEventListener('online', onOnline);
     return () => { clearTimeout(t); window.removeEventListener('online', onOnline); };
   }, [loaded, locateMissing]);
+  // home moved or was just placed: re-pin "Home" entries
+  useEffect(() => { if (loaded && typeof home.homeLon === 'number') locateMissing(); }, [loaded, home.homeLon, home.homeLat, locateMissing]);
 
   // ---- song playback ----
   const stopSong = useCallback(() => {
@@ -388,7 +409,7 @@ export default function App() {
       ...t, days: [...t.days, { id, pos: Date.now(), added: Date.now(), num: t.days.length + 1, date: todayLabel(), title: title || noteTitle(note) || 'A new moment', place: place || t.place, note: note || '', photos: photos.map((s) => ({ src: s, label: '' })) }]
     }));
     showToast('Memory saved to journal');
-    if (where) geocode(where).then((c) => { if (c) setDayCoords(tripId, id, where, c); });
+    if (where) (isHomePlace(where) ? Promise.resolve(homeCoords(home)) : geocode(where)).then((c) => { if (c) setDayCoords(tripId, id, where, c); });
     return true;
   };
 
@@ -1016,10 +1037,10 @@ export default function App() {
           <TripEditSheet trip={trips.find((t) => t.id === editTripId)} home={home} onClose={() => setEditTripId(null)}
             others={trips.filter((t) => t.id !== editTripId)} onMoveInto={(toId) => moveTripInto(editTripId, toId)}
             onDelete={() => { if (deleteTrip(editTripId)) setEditTripId(null); }}
-            onSave={({ title, place, dates, grad, gathering }) => {
+            onSave={({ title, place, from, dates, grad, gathering }) => {
               updateTrip(editTripId, (t) => {
                 const { gathering: _g, ...rest } = t; // eslint-disable-line no-unused-vars
-                return { ...rest, title, place: place || (gathering ? 'Home' : ''), dates, grad, ...(gathering ? { gathering: true } : {}) };
+                return { ...rest, title, place: place || (gathering ? 'Home' : ''), from: gathering ? from : (t.from || ''), dates, grad, ...(gathering ? { gathering: true } : {}) };
               });
               setEditTripId(null);
               showToast('Saved');

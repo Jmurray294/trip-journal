@@ -1,5 +1,10 @@
 import { kvGet, kvPut } from './db.js';
 
+// "Home" as a place means the family's home base (households.home), never a town called Home
+// (the geocoder finds Home, Washington).
+export const isHomePlace = (p) => /^\s*home\s*$/i.test(String(p || ''));
+export const homeCoords = (home) => (home && typeof home.homeLon === 'number' && typeof home.homeLat === 'number' ? [home.homeLon, home.homeLat] : null);
+
 // OpenStreetMap Nominatim geocoding, cached per query in IndexedDB (misses cached too).
 // Nominatim allows at most 1 request/second; callers space requests out.
 export async function geocode(place) {

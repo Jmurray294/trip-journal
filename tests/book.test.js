@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPages, chunkPhotos, draftFromWriter, unusedPhotos, collectPhotos, withWeekday } from '../src/lib/book.js';
+import { buildPages, chunkPhotos, draftFromWriter, unusedPhotos, collectPhotos, withWeekday, bookStops } from '../src/lib/book.js';
 
 test('entry dates get their weekday from the trip year', () => {
   const t = { dates: 'Oct 30 – Nov 2, 2026', days: [] };
@@ -80,4 +80,24 @@ test('a chapter keeps its journal quote through to the page', () => {
   assert.equal(draft.chapters[0].quote, 'best curds ever');
   const pages = buildPages({ title: 'T', days: [] }, draft);
   assert.equal(pages.find((p) => p.type === 'chapter').quote, 'best curds ever');
+});
+
+test("a gathering book map starts where guests came from, then Home", () => {
+  const trip = { gathering: true, from: "Wisconsin", fromLon: -89.6, fromLat: 44.5, days: [
+    { place: "Melissa, TX", lon: -96.57, lat: 33.28 },
+    { place: "Home", lon: -96.99, lat: 33.04 },
+    { place: "home", lon: -96.99, lat: 33.04 },
+    { place: "Beehive", title: "no coords" }
+  ] };
+  assert.deepEqual(bookStops(trip).map((s) => s.name), ["Wisconsin", "Home", "Melissa, TX"]);
+  assert.deepEqual(bookStops({ ...trip, fromLon: undefined }).map((s) => s.name), ["Home", "Melissa, TX"]);
+  assert.deepEqual(bookStops({ ...trip, gathering: false, from: "" }).map((s) => s.name), ["Melissa, TX", "Home"]);
+});
+
+test('"Home" is the family home base, not a town', async () => {
+  const { isHomePlace, homeCoords } = await import('../src/lib/geo.js');
+  assert.equal(isHomePlace(' Home '), true);
+  assert.equal(isHomePlace('Home, WA'), false);
+  assert.deepEqual(homeCoords({ homeLon: -97, homeLat: 33 }), [-97, 33]);
+  assert.equal(homeCoords({ homeLon: null }), null);
 });

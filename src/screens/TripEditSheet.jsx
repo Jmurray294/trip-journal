@@ -10,7 +10,7 @@ import { Trash } from '../components/Icons.jsx';
 // onDelete: deletes the whole trip or gathering (it asks first); it lives here, out of the way, not at the bottom of the trip
 export default function TripEditSheet({ trip, home, onSave, onClose, others = [], onMoveInto, onDelete }) {
   const [moveTo, setMoveTo] = useState('');
-  const [f, setF] = useState({ title: trip.title || '', place: trip.place || '', grad: trip.grad || GRADIENTS[0], gathering: !!trip.gathering });
+  const [f, setF] = useState({ title: trip.title || '', place: trip.place || '', grad: trip.grad || GRADIENTS[0], gathering: !!trip.gathering, from: trip.from || '' });
   const [when, setWhen] = useState(() => datesForEdit(trip.dates));
 
   useEffect(() => {
@@ -20,7 +20,7 @@ export default function TripEditSheet({ trip, home, onSave, onClose, others = []
   }, [onClose]);
 
   const dates = when.typed ? when.text.trim() : rangeText(when.start, when.end);
-  const save = () => onSave({ ...f, title: f.title.trim(), place: f.place.trim(), dates: dates || trip.dates || '' });
+  const save = () => onSave({ ...f, title: f.title.trim(), place: f.place.trim(), from: f.from.trim(), dates: dates || trip.dates || '' });
   const g = f.gathering;
 
   return (
@@ -39,6 +39,11 @@ export default function TripEditSheet({ trip, home, onSave, onClose, others = []
         <div className="field-label" style={{ marginTop: 16 }}>{g ? 'Where' : 'Place'}</div>
         <input className="field" value={f.place} onChange={(e) => setF({ ...f, place: e.target.value })} placeholder={g ? 'Home' : 'Where to?'} />
         <PlaceMap place={f.place || (g ? 'Home' : '')} home={home} />
+        {g && (<>
+          <div className="field-label" style={{ marginTop: 16 }}>Guests came from (optional)</div>
+          <input className="field" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} placeholder="e.g. Wisconsin" />
+          <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Starts the photo book's map there.</div>
+        </>)}
 
         <div className="field-label" style={{ marginTop: 16 }}>{g ? 'Date' : 'Dates'}</div>
         {when.typed ? (

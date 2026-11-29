@@ -91,13 +91,28 @@ const located = (trip) => {
     .filter((d) => { const k = d.place.trim().toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
 };
 
+// The book's map: where everyone came from (a gathering's trip.from), then the places in trip order.
+// On a gathering, Home comes right after where people came from.
+export function bookStops(trip) {
+  let stops = located(trip).map((d) => ({ name: d.place.trim(), lon: d.lon, lat: d.lat }));
+  if (trip.gathering) {
+    const h = stops.findIndex((s) => /^home$/i.test(s.name));
+    if (h > 0) stops = [stops[h], ...stops.slice(0, h), ...stops.slice(h + 1)];
+  }
+  const from = (trip.from || '').trim();
+  if (from && typeof trip.fromLon === 'number' && typeof trip.fromLat === 'number' && !stops.some((s) => s.name.toLowerCase() === from.toLowerCase())) {
+    stops = [{ name: from, lon: trip.fromLon, lat: trip.fromLat }, ...stops];
+  }
+  return stops;
+}
+
 export function buildPages(trip, draft) {
   if (!draft) return [];
   const pages = [];
   const exists = (ref) => !!ref && !!photoByRef(trip, ref);
   pages.push({ type: 'cover', title: draft.title || trip.title, subtitle: draft.subtitle || '', dates: trip.dates || '', photo: exists(draft.cover) ? draft.cover : '' });
   if ((draft.intro || '').trim()) pages.push({ type: 'text', eyebrow: trip.place || 'Our trip', heading: draft.title || trip.title, body: draft.intro });
-  if (located(trip).length >= 2) pages.push({ type: 'map' });
+  if (bookStops(trip).length >= 2) pages.push({ type: 'map' });
   (draft.chapters || []).forEach((c, ci) => {
     pages.push({ type: 'chapter', ci, heading: c.heading, when: c.when, place: c.place, story: c.story, quote: c.quote || '', photo: exists(c.hero) ? c.hero : '' });
     for (const group of chunkPhotos((c.photos || []).filter(exists))) pages.push({ type: 'photos', ci, photos: group });

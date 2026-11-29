@@ -2,7 +2,7 @@ import { geoMercator, geoPath } from 'd3-geo';
 import { loadLand } from '../components/TripMap.jsx';
 import { src as assetSrc } from './derive.js';
 import { ensureMedia } from './media.js';
-import { photoByRef } from './book.js';
+import { photoByRef, bookStops } from './book.js';
 
 // Draws photo-book pages onto a canvas. The same code makes the on-screen preview (low dpi) and the
 // print files (300 dpi), so what you see is what prints. Measurements are in inches; type in points.
@@ -41,10 +41,7 @@ export async function loadImages(trip, pages) {
 
 // places in trip order, for the map page
 export async function mapData(trip) {
-  const seen = new Set();
-  const stops = (trip.days || []).filter((d) => typeof d.lon === 'number' && typeof d.lat === 'number' && d.place)
-    .filter((d) => { const k = d.place.trim().toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; })
-    .map((d) => ({ name: d.place.trim(), lon: d.lon, lat: d.lat }));
+  const stops = bookStops(trip);
   let land = null;
   try { land = await loadLand(); } catch (e) { /* map page draws without coastlines */ }
   return { stops, land };
