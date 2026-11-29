@@ -56,11 +56,11 @@ export default function TripEditSheet({ trip, home, onSave, onClose, others = []
           <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>Used by the maps, the photo book and the song. Fix a wrong one here and every entry with it changes.</div>
           {places.map((p) => (
             <div key={p.name} style={{ marginBottom: 8 }}>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <input className="field" style={{ flex: 1 }} value={renames[p.name] ?? p.name} aria-label={'Rename ' + p.name}
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <input className="field" style={{ flex: 1, minWidth: 0 }} value={renames[p.name] ?? p.name} aria-label={'Rename ' + p.name}
                   onChange={(e) => setRenames({ ...renames, [p.name]: e.target.value })} />
                 {g && !/^home$/i.test(p.name) && (renames[p.name] ?? p.name) !== 'Home' && (
-                  <button className="btn-secondary press" onClick={() => setRenames({ ...renames, [p.name]: 'Home' })}>Home</button>
+                  <button className="btn-secondary press" style={{ width: 'auto', flex: 'none', marginTop: 0, padding: '0 16px' }} title="Change to Home" onClick={() => setRenames({ ...renames, [p.name]: 'Home' })}>Make it Home</button>
                 )}
               </div>
               <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
