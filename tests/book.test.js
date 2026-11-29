@@ -89,8 +89,11 @@ test("a gathering book map starts where guests came from, then Home", () => {
     { place: "home", lon: -96.99, lat: 33.04 },
     { place: "Beehive", title: "no coords" }
   ] };
-  assert.deepEqual(bookStops(trip).map((s) => s.name), ["Wisconsin", "Home", "Melissa, TX"]);
-  assert.deepEqual(bookStops({ ...trip, fromLon: undefined }).map((s) => s.name), ["Home", "Melissa, TX"]);
+  assert.deepEqual(bookStops(trip).map((s) => s.name), ["Wisconsin", "Home"]);
+  assert.deepEqual(bookStops({ ...trip, fromLon: undefined }).map((s) => s.name), ["Home"]);
+  // bookings and plan items stay off a gathering map; far-off journal places stay on
+  const more = { ...trip, days: [...trip.days, { place: "RV lot", kind: "Car", lon: -90, lat: 40 }, { place: "Tulsa", lon: -95.99, lat: 36.15 }] };
+  assert.deepEqual(bookStops(more).map((s) => s.name), ["Wisconsin", "Home", "Tulsa"]);
   assert.deepEqual(bookStops({ ...trip, gathering: false, from: "" }).map((s) => s.name), ["Melissa, TX", "Home"]);
 });
 

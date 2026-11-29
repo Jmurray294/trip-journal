@@ -18,6 +18,7 @@ export const SIZES = {
 export const MIN_PAGES = { shutterfly: 20, lulu: 24, blurb: 20, home: 0 };
 
 import { tripSpan } from './stages.js';
+import { haversineKm } from './geo.js';
 
 const MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -92,13 +93,19 @@ const located = (trip) => {
 };
 
 // The book's map: where everyone came from (a gathering's trip.from), then the places in trip order.
-// On a gathering, Home comes right after where people came from.
+// A gathering's map is about getting here: Home first, then only journal/photo places more than
+// ~50 miles away (bookings and plan items are local errands, like an RV rental lot, and nearby
+// outings would sit on top of the Home pin).
+const NEARBY_KM = 80;
 export function bookStops(trip) {
-  let stops = located(trip).map((d) => ({ name: d.place.trim(), lon: d.lon, lat: d.lat }));
+  let stops = located(trip).map((d) => ({ name: d.place.trim(), lon: d.lon, lat: d.lat, d }));
   if (trip.gathering) {
-    const h = stops.findIndex((s) => /^home$/i.test(s.name));
-    if (h > 0) stops = [stops[h], ...stops.slice(0, h), ...stops.slice(h + 1)];
+    const home = stops.find((s) => /^home$/i.test(s.name));
+    stops = stops.filter((s) => s !== home && entryType(s.d) !== 'booking'
+      && !(home && haversineKm([home.lon, home.lat], [s.lon, s.lat]) < NEARBY_KM));
+    if (home) stops = [home, ...stops];
   }
+  stops = stops.map(({ d, ...s }) => s); // eslint-disable-line no-unused-vars
   const from = (trip.from || '').trim();
   if (from && typeof trip.fromLon === 'number' && typeof trip.fromLat === 'number' && !stops.some((s) => s.name.toLowerCase() === from.toLowerCase())) {
     stops = [{ name: from, lon: trip.fromLon, lat: trip.fromLat }, ...stops];
