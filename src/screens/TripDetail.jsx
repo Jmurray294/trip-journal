@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Chevron, Share, Book, Plus, Trash, Play, Pause, ToSuno, Upload, Note, Rewrite, Music, Pencil } from '../components/Icons.jsx';
+import SaveCopy from '../components/SaveCopy.jsx';
 import { countPhotos, countPlaces, coverBg, photoBg, songAudioSrc, money, dayLabel, costTotals } from '../lib/derive.js';
 import { fmtTime, activeLine } from '../lib/song.js';
 import { tripStage, tripSpan, datesRange } from '../lib/stages.js';
@@ -100,6 +101,7 @@ function SharingCard({ trip, followers, link, p }) {
         <div className="trip-link-url">{link}</div>
       </ShareRow>
       <button className="btn-link inline share-copy" onClick={p.onShare}>{g ? 'Copy the plan as text' : 'Copy itinerary as text'}</button>
+      <SaveCopy trip={trip} />
     </div>
   );
 }
